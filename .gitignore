@@ -1,0 +1,8 @@
+# 本地 SDK（600MB+），不进仓库
+sdk/
+!sdk/README.txt
+out/
+*.ipa
+build/
+Pods/
+.DS_Store

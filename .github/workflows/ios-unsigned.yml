@@ -1,0 +1,71 @@
+name: iOS 未签名 IPA
+
+on:
+  workflow_dispatch:
+    inputs:
+      app_key:
+        description: "DCloud iOS 离线打包 AppKey（留空则用仓库变量 APP_KEY）"
+        required: false
+        default: ""
+  push:
+    branches: [ main ]
+
+jobs:
+  build:
+    runs-on: macos-14
+    timeout-minutes: 90
+
+    env:
+      APPID: __UNI__571A37D
+      BUNDLE_ID: com.p408.remote
+      APP_NAME: Zzz
+      APP_VER: "1.0.2"
+
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: 工具链版本
+        run: |
+          xcodebuild -version
+          pod --version || true
+          ruby -v
+
+      - name: 准备 iOS 离线打包 SDK
+        env:
+          IOS_SDK_URL: ${{ secrets.IOS_SDK_URL }}
+        run: |
+          set -euo pipefail
+          mkdir -p sdk
+          if [ -d sdk/ios-offline-sdk/HBuilder-Hello ]; then
+            echo "仓库内已有解压好的 SDK"
+          elif [ -f sdk/ios-offline-sdk.zip ]; then
+            unzip -q sdk/ios-offline-sdk.zip -d sdk/ios-offline-sdk
+          elif [ -n "${IOS_SDK_URL:-}" ]; then
+            curl -fL --retry 3 -o sdk/ios-offline-sdk.zip "$IOS_SDK_URL"
+            unzip -q sdk/ios-offline-sdk.zip -d sdk/ios-offline-sdk
+          else
+            echo "缺少 SDK：放进 sdk/ios-offline-sdk/，或配置 secret IOS_SDK_URL"; exit 1
+          fi
+          ls sdk/ios-offline-sdk
+
+      - name: 修正换行与权限
+        run: |
+          tr -d '\r' < scripts/build-unsigned-ipa.sh > scripts/build.tmp.sh
+          mv scripts/build.tmp.sh scripts/build-unsigned-ipa.sh
+          chmod +x scripts/build-unsigned-ipa.sh
+
+      - name: 编译并打包未签名 IPA
+        env:
+          APP_KEY: ${{ github.event.inputs.app_key || vars.APP_KEY || secrets.APP_KEY }}
+          SDK_DIR: sdk/ios-offline-sdk
+          WWW_DIR: www
+          OUT_DIR: out
+        run: ./scripts/build-unsigned-ipa.sh
+
+      - name: 上传产物
+        uses: actions/upload-artifact@v4
+        with:
+          name: Zzz-unsigned-ipa
+          path: out/*.ipa
+          if-no-files-found: error
+          retention-days: 7
