@@ -10,24 +10,37 @@ APP_KEY="${APP_KEY:-}"
 SDK_DIR="${SDK_DIR:-sdk/ios-offline-sdk}"
 WWW_DIR="${WWW_DIR:-www}"
 OUT_DIR="${OUT_DIR:-out}"
+ICON_PNG="${ICON_PNG:-assets/AppIcon.png}"
+ICON_JSON="${ICON_JSON:-assets/AppIcon-Contents.json}"
 
 log() { printf '\n=== %s ===\n' "$1"; }
 
-log "1/8 定位工程"
+log "1/9 定位工程"
 [ -d "$SDK_DIR" ] || { echo "找不到 SDK 目录: $SDK_DIR"; exit 1; }
 XCODEPROJ="$(find "$SDK_DIR" -maxdepth 3 -name 'HBuilder-Hello.xcodeproj' -print -quit || true)"
 [ -n "$XCODEPROJ" ] || { echo "SDK 里没有 HBuilder-Hello.xcodeproj"; exit 1; }
 PROJ="$(dirname "$XCODEPROJ")"
 echo "工程根: $PROJ"
 
-log "2/8 同步 App 资源"
+log "2/9 同步 App 资源"
 APPS_DIR="$PROJ/HBuilder-Hello/Pandora/apps"
 rm -rf "$APPS_DIR"
 mkdir -p "$APPS_DIR/$APPID/www"
 cp -R "$WWW_DIR"/. "$APPS_DIR/$APPID/www/"
 echo "已写入 $APPS_DIR/$APPID/www（$(find "$APPS_DIR/$APPID/www" -type f | wc -l | tr -d ' ') 个文件）"
 
-log "3/8 写 control.xml"
+log "3/9 写入 App 图标"
+ICON_DIR="$PROJ/HBuilder/Images.xcassets/AppIcon.appiconset"
+if [ -f "$ICON_PNG" ] && [ -f "$ICON_JSON" ]; then
+  mkdir -p "$ICON_DIR"
+  cp "$ICON_PNG" "$ICON_DIR/AppIcon.png"
+  cp "$ICON_JSON" "$ICON_DIR/Contents.json"
+  echo "已写入图标: $ICON_DIR/AppIcon.png"
+else
+  echo "未找到图标素材，跳过"
+fi
+
+log "4/9 写 control.xml"
 cat > "$PROJ/HBuilder-Hello/control.xml" <<XML
 <?xml version="1.0" encoding="utf-8"?>
 <HBuilder debug="false" version="1.9.9.81747">
@@ -37,7 +50,7 @@ cat > "$PROJ/HBuilder-Hello/control.xml" <<XML
 </HBuilder>
 XML
 
-log "4/8 配置 Info.plist"
+log "5/9 配置 Info.plist"
 PLIST="$PROJ/HBuilder-Hello/HBuilder-Hello-Info.plist"
 [ -f "$PLIST" ] || { echo "没找到 $PLIST"; exit 1; }
 PB=/usr/libexec/PlistBuddy
@@ -56,19 +69,20 @@ if [ -n "$APP_KEY" ]; then
   echo "已写入 dcloud_appkey"
 fi
 
-log "5/8 调整 Podfile（蓝牙 / 扫码子模块）"
+log "6/9 调整 Podfile（蓝牙 / 扫码子模块，去掉不需要的定位）"
 PODFILE="$PROJ/Podfile"
 [ -f "$PODFILE" ] || { echo "没找到 Podfile"; exit 1; }
 perl -pi -e "s{^source 'https://github.com/CocoaPods/Specs.git'}{source 'https://cdn.cocoapods.org/'}" "$PODFILE"
 perl -pi -e "s{^source 'https://github.com/volcengine/volcengine-specs.git'}{}" "$PODFILE"
 perl -pi -e "s{^#   'Barcode'}{  'Barcode'}" "$PODFILE"
 perl -pi -e "s{^#   'BlueTooth'}{  'BlueTooth'}" "$PODFILE"
-grep -nE "'Barcode'|'BlueTooth'|^source" "$PODFILE" || true
+perl -pi -e "s{^\s*'Geolocation-Tencent',}{#   'Geolocation-Tencent',}" "$PODFILE"
+grep -nE "'Barcode'|'BlueTooth'|'Geolocation-Tencent'|^source" "$PODFILE" || true
 
-log "6/8 pod install"
+log "7/9 pod install"
 ( cd "$PROJ" && pod install --repo-update 2>&1 | tail -n 30 )
 
-log "7/8 生成 scheme 并编译"
+log "8/9 生成 scheme 并编译"
 TARGET_ID="$(cd "$PROJ" && python3 - <<'PY'
 import re
 src = open('HBuilder-Hello.xcodeproj/project.pbxproj', encoding='utf-8').read()
@@ -115,14 +129,17 @@ XML
     EXPANDED_CODE_SIGN_IDENTITY="" \
     DEVELOPMENT_TEAM="" \
     ENABLE_BITCODE=NO \
-    build 2>&1 | tail -n 60 )
+    SWIFT_VERSION=5.0 \
+    ALWAYS_EMBED_SWIFT_STANDARD_LIBRARIES=YES \
+    LIBRARY_SEARCH_PATHS='$(inherited) $(TOOLCHAIN_DIR)/usr/lib/swift/$(PLATFORM_NAME) $(SDKROOT)/usr/lib/swift' \
+    build 2>&1 | tail -n 80 )
 
 APP_PATH="$(find "$PROJ/build/Build/Products/Release-iphoneos" -maxdepth 1 -name 'HBuilder.app' -print -quit || true)"
 [ -n "$APP_PATH" ] || APP_PATH="$(find "$PROJ/build/Build/Products/Release-iphoneos" -maxdepth 1 -name '*.app' -print -quit || true)"
 [ -n "$APP_PATH" ] || { echo "编译产物里没有 .app"; exit 1; }
 echo "产物: $APP_PATH"
 
-log "8/8 打包未签名 IPA"
+log "9/9 打包未签名 IPA"
 rm -rf "$OUT_DIR"
 mkdir -p "$OUT_DIR/Payload"
 cp -R "$APP_PATH" "$OUT_DIR/Payload/"
