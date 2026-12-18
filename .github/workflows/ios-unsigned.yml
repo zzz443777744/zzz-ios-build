@@ -36,15 +36,19 @@ jobs:
         run: |
           set -euo pipefail
           mkdir -p sdk
-          if [ -d sdk/ios-offline-sdk/HBuilder-Hello ]; then
-            echo "仓库内已有解压好的 SDK"
-          elif [ -f sdk/ios-offline-sdk.zip ]; then
-            unzip -q sdk/ios-offline-sdk.zip -d sdk/ios-offline-sdk
-          elif [ -n "${IOS_SDK_URL:-}" ]; then
-            curl -fL --retry 3 -o sdk/ios-offline-sdk.zip "$IOS_SDK_URL"
-            unzip -q sdk/ios-offline-sdk.zip -d sdk/ios-offline-sdk
+          SDK_URL="${IOS_SDK_URL:-https://github.com/${{ github.repository }}/releases/download/sdk-5.39/ios-offline-sdk.zip}"
+          if [ -d sdk/ios-offline-sdk/HBuilder-Hello ] || [ -d sdk/ios-offline-sdk/SDK/HBuilder-Hello ]; then
+            echo "已有解压好的 SDK"
           else
-            echo "缺少 SDK：放进 sdk/ios-offline-sdk/，或配置 secret IOS_SDK_URL"; exit 1
+            rm -rf sdk/_unzip sdk/ios-offline-sdk
+            curl -fL --retry 3 --http1.1 -o sdk/ios-offline-sdk.zip "$SDK_URL"
+            ls -lh sdk/ios-offline-sdk.zip
+            mkdir -p sdk/_unzip
+            unzip -q sdk/ios-offline-sdk.zip -d sdk/_unzip
+            SPEC="$(find sdk/_unzip -maxdepth 4 -name uniapp.podspec -print -quit)"
+            [ -n "$SPEC" ] || { echo "压缩包结构异常：找不到 uniapp.podspec"; find sdk/_unzip -maxdepth 3; exit 1; }
+            mv "$(dirname "$SPEC")" sdk/ios-offline-sdk
+            rm -rf sdk/_unzip sdk/ios-offline-sdk.zip
           fi
           ls sdk/ios-offline-sdk
 
